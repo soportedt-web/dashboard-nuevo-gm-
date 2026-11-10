@@ -7,8 +7,8 @@
  */
 window.CONFIG = {
   // Google Cloud > APIs y servicios > Credenciales
-  CLIENT_ID: 'PEGAR_ID_DE_CLIENTE.apps.googleusercontent.com',
-  API_KEY: 'PEGAR_CLAVE_DE_API',
+  CLIENT_ID: '1079457219561-52g864plt8hihhd8s3rscal5hqjuum4a.apps.googleusercontent.com',
+  API_KEY: 'AIzaSyBYlbeYdU49Y_F9MiHtrcwa86Q2X4P2lMk',
 
   // Planillas (el ID es la parte larga de la dirección, entre /d/ y /edit)
   PLANILLA_VENTAS: '1rrkBgH9NYyZeXhCYiKOLxs04lphxf-b1eIw6kXoxqVk',  // 2.3 GM | DataEntry
