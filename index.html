@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Tablero de gestión | Graficamente</title>
+  <link rel="icon" href="img/logo.webp">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+
+  <!-- Ingreso -->
+  <div id="pantalla-login" class="login">
+    <div class="login-lateral">
+      <img src="img/logo.webp" alt="Graficamente" class="login-logo">
+    </div>
+    <div class="login-cuerpo">
+      <div class="corte"><div class="login-tarjeta">
+        <h1>Tablero de gestión</h1>
+        <p>Ventas, cobros, egresos y pagos de Graficamente, leídos en vivo desde las planillas.</p>
+        <button id="btn-entrar" class="boton boton-principal" disabled>Entrar con Google</button>
+        <p id="login-mensaje" class="login-mensaje" role="status"></p>
+        <p class="login-pie">Solo pueden entrar las cuentas habilitadas que tengan acceso a las planillas.</p>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- Tablero -->
+  <div id="app" class="app" hidden>
+    <aside class="lateral">
+      <div class="marca"><img src="img/logo.webp" alt="Graficamente"></div>
+      <nav id="menu" aria-label="Secciones"></nav>
+      <div class="lateral-pie">
+        <p id="estado-lectura" class="estado"></p>
+        <button id="btn-actualizar" class="boton boton-oscuro">Actualizar datos</button>
+        <button id="btn-salir" class="boton boton-oscuro boton-chico">Salir</button>
+      </div>
+    </aside>
+
+    <main id="principal" class="principal">
+      <header class="cabecera">
+        <h1 id="titulo">Análisis económico</h1>
+        <p id="descripcion" class="descripcion"></p>
+      </header>
+
+      <div class="controles">
+        <div id="selector-periodo" class="selector-periodo">
+          <div class="presets" role="group" aria-label="Período">
+            <button class="chip" data-preset="anio" id="btn-anio">Este año</button>
+            <button class="chip" data-preset="12m">Últimos 12 meses</button>
+            <button class="chip" data-preset="anterior" id="btn-anterior">Año anterior</button>
+            <button class="chip" data-preset="todo">Todo</button>
+          </div>
+          <div class="rango">
+            <div class="rango-pista"><div id="rango-relleno" class="rango-relleno"></div></div>
+            <input type="range" id="rango-desde" aria-label="Mes de inicio" step="1">
+            <input type="range" id="rango-hasta" aria-label="Mes de fin" step="1">
+          </div>
+          <p id="periodo-texto" class="periodo-texto"></p>
+        </div>
+        <div id="control-unidad" class="unidad" role="group" aria-label="Unidad">
+          <button class="segmento" data-unidad="cer">Pesos de hoy</button>
+          <button class="segmento" data-unidad="nom">Nominal</button>
+        </div>
+        <p id="nota-nominal" class="nota-nominal" hidden>Montos nominales</p>
+      </div>
+
+      <div id="contenido" class="contenido"></div>
+      <footer id="avisos" class="avisos"></footer>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="js/config.js"></script>
+  <script src="js/datos.js"></script>
+  <script src="js/vistas.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
