@@ -8,7 +8,8 @@
   const $ = s => document.querySelector(s);
   const ALCANCE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 
-  const st = { token: null, vence: 0, modelo: null, desde: 0, hasta: 0, unidad: 'cer', seccion: 'economico', leidoA: null };
+  const st = { token: null, vence: 0, modelo: null, desde: 0, hasta: 0, unidad: 'cer', seccion: 'economico', leidoA: null,
+    gran: {}, filtros: {}, diaCaja: null };
   let clienteToken = null, esperaToken = null, graficos = [];
 
   // ---------- ingreso ----------
@@ -148,8 +149,9 @@
   }
 
   // ---------- dibujo ----------
-  function dibujar() {
+  function dibujar(mantenerScroll) {
     if (!st.modelo) return;
+    const y = window.scrollY, yp = $('#principal').scrollTop;
     const sec = V.SECCIONES.find(s => s.id === st.seccion) || V.SECCIONES[0];
     document.querySelectorAll('#menu a').forEach(a => a.classList.toggle('activo', a.dataset.seccion === sec.id));
     $('#titulo').textContent = sec.nombre;
@@ -167,6 +169,8 @@
       const el = document.getElementById(g.id);
       if (el) graficos.push(new Chart(el, g.cfg));
     });
+    if (r.alMontar) r.alMontar($('#contenido'));
+    if (mantenerScroll) { window.scrollTo(0, y); $('#principal').scrollTop = yp; }
     const hora = st.leidoA ? st.leidoA.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
     $('#estado-lectura').textContent = 'Datos leídos el ' + hora;
     $('#avisos').innerHTML = st.modelo.avisos.length
@@ -174,6 +178,7 @@
   }
 
   function irA(id) {
+    if (id === 'pagos') id = 'egresos'; // Pagos ahora está dentro de Egresos
     if (!V.SECCIONES.some(s => s.id === id)) id = 'economico';
     st.seccion = id;
     if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
@@ -197,19 +202,42 @@
     };
     $('#btn-actualizar').onclick = cargar;
     $('#btn-salir').onclick = salir;
-    document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { aplicarPreset(b.dataset.preset); dibujar(); });
-    document.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { st.unidad = b.dataset.unidad; dibujar(); });
+    document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { aplicarPreset(b.dataset.preset); st.diaCaja = null; dibujar(true); });
+    document.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { st.unidad = b.dataset.unidad; dibujar(true); });
     const mover = (cual, redibujar) => {
       let a = +$('#rango-desde').value, b = +$('#rango-hasta').value;
       if (a > b) { if (cual === 'desde') a = b; else b = a; }
       st.desde = a; st.hasta = b;
-      if (redibujar) dibujar(); else sincronizarSlider();
+      if (redibujar) { st.diaCaja = null; dibujar(true); } else sincronizarSlider();
     };
     $('#rango-desde').addEventListener('input', () => mover('desde', false));
     $('#rango-hasta').addEventListener('input', () => mover('hasta', false));
     $('#rango-desde').addEventListener('change', () => mover('desde', true));
     $('#rango-hasta').addEventListener('change', () => mover('hasta', true));
     window.addEventListener('hashchange', () => irA(location.hash.slice(1)));
+
+    // Controles dentro de las secciones (escala de gráficos, filtros, día de caja)
+    const contenido = $('#contenido');
+    contenido.addEventListener('click', e => {
+      const b = e.target.closest('[data-control]'); if (!b) return;
+      const ctl = b.dataset.control, val = b.dataset.valor;
+      if (ctl === 'limpiarFiltros') st.filtros = {};
+      else if (ctl.startsWith('gran.')) st.gran[ctl.slice(5)] = val;
+      else if (ctl === 'diaCaja') st.diaCaja = val;
+      else return;
+      dibujar(true);
+    });
+    contenido.addEventListener('change', e => {
+      const f = e.target.closest('[data-filtro]');
+      if (f) {
+        const k = f.dataset.filtro;
+        if (f.value) st.filtros[k] = f.value; else delete st.filtros[k];
+        if (k === 'cat') delete st.filtros.sub;
+        return dibujar(true);
+      }
+      const d = e.target.closest('[data-control-input="diaCaja"]');
+      if (d) { st.diaCaja = d.value || 'todo'; dibujar(true); }
+    });
   }
 
   function configurarGraficos() {

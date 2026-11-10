@@ -87,10 +87,13 @@
       concepto: { alias: ['Concepto'] },
       cantidad: { alias: ['Cantidad'] },
       total: { alias: ['Total facturado'], obligatorio: true },
+      descuento: { alias: ['Descuento', 'Descuentos', 'Monto Descuento', 'Descuento otorgado'] },
       cer: { alias: ['Total CER'], obligatorio: true }
     },
     cobros: {
+      nroCobro: { alias: ['Nro Cobro', 'Nro. de Cobro', 'N° Cobro', 'Nro de Cobro'] },
       nro: { alias: ['Nro Venta', 'Nro. de Venta', 'N° Venta'] },
+      cliente: { alias: ['Cliente'] },
       fecha: { alias: ['Fecha'], obligatorio: true },
       medio: { alias: ['Medio de Cobro'] },
       monto: { alias: ['Monto Cobrado'], obligatorio: true }
@@ -125,6 +128,16 @@
       tipo: { alias: ['Concepto'], obligatorio: true },
       sub: { alias: ['Subconcepto'], obligatorio: true },
       clas: { alias: ['Clasificación'], obligatorio: true }
+    },
+    // Opcional: solo si en config.js está HOJAS_EGRESOS.cxp
+    cxp: {
+      id: { alias: ['ID Factura', 'Nro Factura', 'N° Factura', 'ID'] },
+      proveedor: { alias: ['Proveedor'], obligatorio: true },
+      emision: { alias: ['Fecha de emisión', 'Fecha emisión', 'Fecha'] },
+      vence: { alias: ['Fecha de vencimiento', 'Vencimiento'] },
+      sub: { alias: ['Subconcepto'] },
+      total: { alias: ['Total', 'Monto', 'Saldo'], obligatorio: true },
+      estado: { alias: ['Estado'] }
     }
   };
 
@@ -166,7 +179,9 @@
 
     // Ventas (un renglón por producto)
     const ventas = [];
-    tabla(crudo.ventas, CAMPOS.ventas, 'Ventas').forEach(r => {
+    const filasVentas = tabla(crudo.ventas, CAMPOS.ventas, 'Ventas');
+    const hayDescuento = filasVentas.length > 0 && Object.prototype.hasOwnProperty.call(filasVentas[0], 'descuento');
+    filasVentas.forEach(r => {
       const nom = num(r.total);
       const f = fecha(r.fecha);
       if (nom === null) return;
@@ -179,9 +194,17 @@
       const cat = concepto ? (categoriaDe.get(norm(concepto)) || { cat: 'Sin categoría en Padrones', sub: '' })
                            : { cat: 'Histórico sin detalle', sub: '' };
       const cliente = txt(r.cliente) || 'Sin cliente';
+      // Descuento: en pesos del renglón; se pasa a pesos de hoy con el mismo coeficiente del renglón
+      const descNom = hayDescuento ? Math.abs(num(r.descuento) || 0) : 0;
+      const descCer = nom ? descNom * (cer / nom) : descNom;
       ventas.push({ f, mes, nro: txt(r.nro), cliente, tipoCliente: tipoClienteDe.get(norm(cliente)) || 'Sin tipo',
-        concepto: concepto || 'Histórico sin detalle', categoria: cat.cat, cantidad: num(r.cantidad) || 0, nom, cer });
+        concepto: concepto || 'Histórico sin detalle', categoria: cat.cat, subcategoria: cat.sub || 'Sin subcategoría',
+        cantidad: num(r.cantidad) || 0, nom, cer, descNom, descCer });
     });
+
+    // Cliente de cada venta, para ponerle nombre a los cobros
+    const clienteDeVenta = new Map();
+    ventas.forEach(v => { if (v.nro && !clienteDeVenta.has(v.nro)) clienteDeVenta.set(v.nro, v.cliente); });
 
     // Cobros (nominales, por fecha)
     const cobros = [];
@@ -190,8 +213,26 @@
       if (monto === null) return;
       if (!f) { cont.sinFecha++; return; }
       const mes = claveMes(f); if (mes > mesHoy) cont.futuras++;
-      cobros.push({ f, mes, nro: txt(r.nro), medio: txt(r.medio) || 'Sin medio registrado', monto });
+      const nro = txt(r.nro);
+      cobros.push({ f, mes, nro, nroCobro: txt(r.nroCobro), medio: txt(r.medio) || 'Sin medio registrado', monto,
+        cliente: txt(r.cliente) || clienteDeVenta.get(nro) || (nro ? 'Venta ' + nro : 'Sin dato') });
     });
+
+    // Cuentas por pagar (opcional)
+    let cxp = null;
+    if (crudo.cxp) {
+      try {
+        cxp = [];
+        tabla(crudo.cxp, CAMPOS.cxp, 'Cuentas por pagar').forEach(r => {
+          const total = num(r.total); if (!total) return;
+          const estado = txt(r.estado);
+          if (estado && !/^pend|^impag|^adeud|^venc/.test(norm(estado))) return; // solo pendientes
+          const vence = fecha(r.vence);
+          cxp.push({ id: txt(r.id), proveedor: txt(r.proveedor) || 'Sin proveedor', emision: fecha(r.emision), vence,
+            sub: txt(r.sub), total, dias: vence ? Math.floor((vence - new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate())) / 86400000) : null });
+        });
+      } catch (e) { avisos.push('Cuentas por pagar: ' + e.message); cxp = null; }
+    }
 
     // Egresos (= pagos: misma fecha y medio de pago)
     const egresos = [];
@@ -233,8 +274,10 @@
     if (cont.sinClasif) avisos.push(cont.sinClasif + ' egresos no tienen clasificación fija/variable (en su mayoría "Varios" sin subconcepto).');
     if (cont.sinFecha) avisos.push(cont.sinFecha + ' renglones con importe pero sin fecha válida no se tienen en cuenta.');
     if (cont.futuras) avisos.push(cont.futuras + ' renglones tienen fecha posterior a este mes y no se muestran.');
+    if (!hayDescuento) avisos.push('La hoja Ventas no tiene una columna "Descuento": no se pueden mostrar ventas brutas ni el detalle de descuentos.');
+    if (crudo.cxpError) avisos.push('No se pudo leer la hoja de cuentas por pagar: ' + crudo.cxpError);
 
-    return { ventas, cobros, egresos, cxc, meses, mesHoy, hoy, avisos };
+    return { ventas, cobros, egresos, cxc, cxp, hayDescuento, meses, mesHoy, hoy, avisos };
   }
 
   // ---------- pedido a Google ----------
@@ -258,7 +301,13 @@
       batchGet(config.PLANILLA_VENTAS, [hv.ventas, hv.cobros, hv.cxc, hv.padrones], token, config.API_KEY),
       batchGet(config.PLANILLA_EGRESOS, [he.egresos, he.padrones], token, config.API_KEY)
     ]);
-    return { ventas: a[0], cobros: a[1], cxc: a[2], padronesVentas: a[3], egresos: b[0], padronesEgresos: b[1] };
+    const crudo = { ventas: a[0], cobros: a[1], cxc: a[2], padronesVentas: a[3], egresos: b[0], padronesEgresos: b[1] };
+    // Cuentas por pagar: hoja opcional. Si falla no frena el resto del tablero.
+    if (he.cxp) {
+      try { crudo.cxp = (await batchGet(config.PLANILLA_EGRESOS, [he.cxp], token, config.API_KEY))[0]; }
+      catch (e) { if (e.status === 401) throw e; crudo.cxpError = e.message; }
+    }
+    return crudo;
   }
 
   const api = { leer, procesar, num, fecha, norm, claveMes, tabla, CAMPOS };
