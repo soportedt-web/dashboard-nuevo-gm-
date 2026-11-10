@@ -49,16 +49,24 @@
 
       <div class="controles">
         <div id="selector-periodo" class="selector-periodo">
-          <div class="presets" role="group" aria-label="Período">
-            <button class="chip" data-preset="anio" id="btn-anio">Este año</button>
+          <div class="presets" role="group" aria-label="Accesos rápidos">
+            <button class="chip" data-preset="hoy">Hoy</button>
+            <button class="chip" data-preset="ayer">Ayer</button>
+            <button class="chip" data-preset="semana">Esta semana</button>
+            <button class="chip" data-preset="semanaPasada">Semana pasada</button>
+            <button class="chip" data-preset="mes">Este mes</button>
+            <button class="chip" data-preset="mesPasado">Mes pasado</button>
+            <button class="chip" data-preset="30d">Últimos 30 días</button>
+            <button class="chip" data-preset="anio">Este año</button>
             <button class="chip" data-preset="12m">Últimos 12 meses</button>
-            <button class="chip" data-preset="anterior" id="btn-anterior">Año anterior</button>
+            <button class="chip" data-preset="anterior">Año anterior</button>
             <button class="chip" data-preset="todo">Todo</button>
           </div>
-          <div class="rango">
-            <div class="rango-pista"><div id="rango-relleno" class="rango-relleno"></div></div>
-            <input type="range" id="rango-desde" aria-label="Mes de inicio" step="1">
-            <input type="range" id="rango-hasta" aria-label="Mes de fin" step="1">
+          <div class="fechas">
+            <button class="flecha" id="btn-atras" aria-label="Período anterior" title="Período anterior">‹</button>
+            <label>Desde <input type="date" id="fecha-desde"></label>
+            <label>Hasta <input type="date" id="fecha-hasta"></label>
+            <button class="flecha" id="btn-adelante" aria-label="Período siguiente" title="Período siguiente">›</button>
           </div>
           <p id="periodo-texto" class="periodo-texto"></p>
         </div>

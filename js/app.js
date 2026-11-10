@@ -1,15 +1,15 @@
 /*
- * APP: ingreso con Google, menú, selector de período y redibujo.
+ * APP: ingreso con Google, menú, selector de fechas, filtros cruzados y redibujo.
  * Cambiar de sección no vuelve a leer la planilla; "Actualizar datos" sí.
  */
 (function () {
   'use strict';
-  const C = window.CONFIG, V = window.Vistas, F = V.F;
+  const C = window.CONFIG, V = window.Vistas, F = V.F, D = V.fechas;
   const $ = s => document.querySelector(s);
   const ALCANCE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 
-  const st = { token: null, vence: 0, modelo: null, desde: 0, hasta: 0, unidad: 'cer', seccion: 'economico', leidoA: null,
-    gran: {}, filtros: {}, diaCaja: null };
+  const st = { token: null, vence: 0, modelo: null, desde: null, hasta: null, preset: '12m', previo: null,
+    unidad: 'cer', seccion: 'economico', leidoA: null, gran: {}, filtros: {} };
   let clienteToken = null, esperaToken = null, graficos = [];
 
   // ---------- ingreso ----------
@@ -72,7 +72,6 @@
     $('#pantalla-login').hidden = true; $('#app').hidden = false;
     $('#contenido').innerHTML = '<div class="cargando"><div class="registro"></div><p>Leyendo las planillas…</p></div>';
     $('#avisos').innerHTML = '';
-    const mesesPrevios = st.modelo ? [st.modelo.meses[st.desde], st.modelo.meses[st.hasta]] : null;
     try {
       let crudo;
       try { crudo = await Datos.leer(await obtenerToken(), C); }
@@ -83,12 +82,7 @@
       st.modelo = Datos.procesar(crudo, C);
       st.leidoA = new Date();
       if (!st.modelo.meses.length) throw new Error('Las planillas no tienen registros con fecha.');
-      if (mesesPrevios) {
-        const m = st.modelo.meses;
-        st.desde = Math.max(0, m.indexOf(mesesPrevios[0]));
-        st.hasta = m.indexOf(mesesPrevios[1]) >= 0 ? m.indexOf(mesesPrevios[1]) : m.length - 1;
-      } else aplicarPreset('12m');
-      armarSlider();
+      if (st.preset) aplicarPreset(st.preset); else limitar();
       dibujar();
     } catch (e) {
       let txt = e.message || String(e);
@@ -100,52 +94,89 @@
     }
   }
 
-  // ---------- período ----------
-  function ultimoCerrado() {
-    const m = st.modelo.meses;
-    for (let i = m.length - 1; i >= 0; i--) if (m[i] < st.modelo.mesHoy) return i;
-    return m.length - 1;
-  }
-  function rango(a, b) {
-    const m = st.modelo.meses;
-    const i = m.findIndex(x => x >= a);
-    let j = -1; for (let k = m.length - 1; k >= 0; k--) if (m[k] <= b) { j = k; break; }
-    return (i >= 0 && j >= i) ? [i, j] : null;
-  }
+  // ---------- fechas ----------
+  const hoy = () => D.sinHora(st.modelo ? st.modelo.hoy : new Date());
+  const primerDia = () => D.deClave(st.modelo.meses[0]);
+  const iso = d => D.claveDia(d);
+
   function presets() {
-    const m = st.modelo.meses, fin = ultimoCerrado(), anio = st.modelo.mesHoy.slice(0, 4);
+    const h = hoy(), l = D.lunes(h), y = h.getFullYear(), m = h.getMonth();
     return {
-      anio: rango(anio + '-01', m[fin]) || rango(anio + '-01', anio + '-12'),
-      '12m': [Math.max(0, fin - 11), fin],
-      anterior: rango((anio - 1) + '-01', (anio - 1) + '-12'),
-      todo: [0, m.length - 1]
+      hoy: [h, h],
+      ayer: [D.masDias(h, -1), D.masDias(h, -1)],
+      semana: [l, h],
+      semanaPasada: [D.masDias(l, -7), D.masDias(l, -1)],
+      mes: [new Date(y, m, 1), h],
+      mesPasado: [new Date(y, m - 1, 1), new Date(y, m, 0)],
+      '30d': [D.masDias(h, -29), h],
+      anio: [new Date(y, 0, 1), h],
+      '12m': [new Date(y, m - 12, 1), new Date(y, m, 0)],
+      anterior: [new Date(y - 1, 0, 1), new Date(y - 1, 11, 31)],
+      todo: [primerDia(), h]
     };
+  }
+  function limitar() {
+    const min = primerDia(), max = hoy();
+    if (st.desde < min) st.desde = min;
+    if (st.hasta > max) st.hasta = max;
+    if (st.desde > st.hasta) st.desde = st.hasta;
   }
   function aplicarPreset(k) {
     const p = presets()[k]; if (!p) return;
-    st.desde = p[0]; st.hasta = p[1];
+    st.desde = p[0]; st.hasta = p[1]; st.preset = k; st.previo = null; st.gran = {};
+    limitar();
   }
-  function armarSlider() {
-    const n = st.modelo.meses.length - 1;
-    ['#rango-desde', '#rango-hasta'].forEach(s => { $(s).min = 0; $(s).max = n; });
-    const p = presets();
-    $('#btn-anterior').disabled = !p.anterior;
-    $('#btn-anio').disabled = !p.anio;
-    sincronizarSlider();
+  function fijarRango(d, h, guardarPrevio) {
+    if (guardarPrevio) st.previo = { desde: st.desde, hasta: st.hasta, preset: st.preset };
+    st.desde = D.sinHora(d < h ? d : h); st.hasta = D.sinHora(d < h ? h : d);
+    st.preset = null; st.gran = {};
+    limitar();
   }
-  function sincronizarSlider() {
-    const m = st.modelo.meses, n = Math.max(1, m.length - 1);
-    $('#rango-desde').value = st.desde; $('#rango-hasta').value = st.hasta;
-    $('#rango-relleno').style.left = (st.desde / n * 100) + '%';
-    $('#rango-relleno').style.right = (100 - st.hasta / n * 100) + '%';
-    const cant = st.hasta - st.desde + 1;
-    $('#periodo-texto').textContent = F.mesLargo(m[st.desde]) + (st.desde === st.hasta ? '' : ' a ' + F.mesLargo(m[st.hasta])) +
-      ' (' + cant + (cant === 1 ? ' mes' : ' meses') + ')';
+  // Flechas: corren el período por su mismo largo (meses enteros se corren de a meses)
+  function mover(dir) {
+    const d = st.desde, h = st.hasta;
+    let nd, nh;
+    const mesesEnteros = d.getDate() === 1 && h.getTime() === D.finMes(h).getTime();
+    if (mesesEnteros) {
+      const k = (h.getFullYear() - d.getFullYear()) * 12 + h.getMonth() - d.getMonth() + 1;
+      nd = new Date(d.getFullYear(), d.getMonth() + k * dir, 1);
+      nh = D.finMes(new Date(h.getFullYear(), h.getMonth() + k * dir, 1));
+    } else {
+      const n = D.diasEntre(d, h);
+      nd = D.masDias(d, n * dir); nh = D.masDias(h, n * dir);
+    }
+    if (nd > hoy() || nh < primerDia()) return;
+    st.desde = nd; st.hasta = nh; st.preset = null; st.previo = null;
+    limitar();
+    dibujar(true);
+  }
+
+  function sincronizarFechas() {
+    const min = iso(primerDia()), max = iso(hoy());
+    const de = $('#fecha-desde'), ha = $('#fecha-hasta');
+    de.min = ha.min = min; de.max = ha.max = max;
+    de.value = iso(st.desde); ha.value = iso(st.hasta);
     const p = presets();
     document.querySelectorAll('[data-preset]').forEach(b => {
       const q = p[b.dataset.preset];
-      b.setAttribute('aria-pressed', String(!!q && q[0] === st.desde && q[1] === st.hasta));
+      b.setAttribute('aria-pressed', String(!!q && iso(q[0]) === iso(st.desde) && iso(q[1]) === iso(st.hasta)));
     });
+    const n = D.diasEntre(st.desde, st.hasta);
+    const pd = D.masAnios(st.desde, -1), ph = D.masAnios(st.hasta, -1);
+    $('#periodo-texto').innerHTML = (n === 1 ? '1 día' : n.toLocaleString('es-AR') + ' días') +
+      ' · Las variaciones comparan contra el ' + F.fecha(pd) + (n > 1 ? ' al ' + F.fecha(ph) : '') +
+      (st.previo ? ' · <button class="enlace" id="btn-volver">Volver al período anterior</button>' : '');
+    $('#btn-atras').disabled = st.desde <= primerDia();
+    $('#btn-adelante').disabled = st.hasta >= hoy();
+  }
+
+  // ---------- filtros ----------
+  function alternarFiltro(campos, valor) {
+    const ks = campos.split(',');
+    const activo = ks.every(k => st.filtros[k] === valor);
+    ks.forEach(k => { if (activo) delete st.filtros[k]; else st.filtros[k] = valor; });
+    if (!activo && ks.includes('categoria')) delete st.filtros.subcategoria;
+    dibujar(true);
   }
 
   // ---------- dibujo ----------
@@ -157,10 +188,9 @@
     $('#titulo').textContent = sec.nombre;
     $('#descripcion').textContent = sec.desc;
     $('#control-unidad').hidden = !sec.unidad;
-    $('#nota-nominal').hidden = sec.unidad || !sec.periodo;
-    document.querySelector('.controles').hidden = !sec.periodo;
+    $('#nota-nominal').hidden = sec.unidad;
     document.querySelectorAll('[data-unidad]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.unidad === st.unidad)));
-    sincronizarSlider();
+    sincronizarFechas();
 
     graficos.forEach(g => g.destroy()); graficos = [];
     const r = sec.fn(st.modelo, st);
@@ -202,41 +232,53 @@
     };
     $('#btn-actualizar').onclick = cargar;
     $('#btn-salir').onclick = salir;
-    document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { aplicarPreset(b.dataset.preset); st.diaCaja = null; dibujar(true); });
+    document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { aplicarPreset(b.dataset.preset); dibujar(true); });
     document.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { st.unidad = b.dataset.unidad; dibujar(true); });
-    const mover = (cual, redibujar) => {
-      let a = +$('#rango-desde').value, b = +$('#rango-hasta').value;
-      if (a > b) { if (cual === 'desde') a = b; else b = a; }
-      st.desde = a; st.hasta = b;
-      if (redibujar) { st.diaCaja = null; dibujar(true); } else sincronizarSlider();
+    $('#btn-atras').onclick = () => mover(-1);
+    $('#btn-adelante').onclick = () => mover(1);
+    const alCambiarFecha = () => {
+      const d = $('#fecha-desde').value, h = $('#fecha-hasta').value;
+      if (!d || !h) return;
+      fijarRango(D.deClave(d), D.deClave(h), false); st.previo = null;
+      dibujar(true);
     };
-    $('#rango-desde').addEventListener('input', () => mover('desde', false));
-    $('#rango-hasta').addEventListener('input', () => mover('hasta', false));
-    $('#rango-desde').addEventListener('change', () => mover('desde', true));
-    $('#rango-hasta').addEventListener('change', () => mover('hasta', true));
-    window.addEventListener('hashchange', () => irA(location.hash.slice(1)));
-
-    // Controles dentro de las secciones (escala de gráficos, filtros, día de caja)
-    const contenido = $('#contenido');
-    contenido.addEventListener('click', e => {
-      const b = e.target.closest('[data-control]'); if (!b) return;
-      const ctl = b.dataset.control, val = b.dataset.valor;
-      if (ctl === 'limpiarFiltros') st.filtros = {};
-      else if (ctl.startsWith('gran.')) st.gran[ctl.slice(5)] = val;
-      else if (ctl === 'diaCaja') st.diaCaja = val;
-      else return;
+    $('#fecha-desde').addEventListener('change', alCambiarFecha);
+    $('#fecha-hasta').addEventListener('change', alCambiarFecha);
+    $('#periodo-texto').addEventListener('click', e => {
+      if (!e.target.closest('#btn-volver') || !st.previo) return;
+      const p = st.previo; st.desde = p.desde; st.hasta = p.hasta; st.preset = p.preset; st.previo = null; st.gran = {};
       dibujar(true);
     });
-    contenido.addEventListener('change', e => {
-      const f = e.target.closest('[data-filtro]');
-      if (f) {
-        const k = f.dataset.filtro;
-        if (f.value) st.filtros[k] = f.value; else delete st.filtros[k];
-        if (k === 'cat') delete st.filtros.sub;
+    window.addEventListener('hashchange', () => irA(location.hash.slice(1)));
+
+    // Controles dentro de las secciones
+    const contenido = $('#contenido');
+    contenido.addEventListener('click', e => {
+      const q = e.target.closest('[data-quitar]');
+      if (q) { delete st.filtros[q.dataset.quitar]; return dibujar(true); }
+      const b = e.target.closest('[data-control]');
+      if (b) {
+        const ctl = b.dataset.control, val = b.dataset.valor;
+        if (ctl === 'limpiarFiltros') st.filtros = {};
+        else if (ctl.startsWith('gran.')) st.gran[ctl.slice(5)] = val;
+        else return;
         return dibujar(true);
       }
-      const d = e.target.closest('[data-control-input="diaCaja"]');
-      if (d) { st.diaCaja = d.value || 'todo'; dibujar(true); }
+      const fila = e.target.closest('tr[data-f]');
+      if (fila && !e.target.closest('button, a, input')) alternarFiltro(fila.dataset.f, fila.dataset.v);
+    });
+    contenido.addEventListener('change', e => {
+      const f = e.target.closest('[data-filtro]'); if (!f) return;
+      const k = f.dataset.filtro;
+      if (f.value) st.filtros[k] = f.value; else delete st.filtros[k];
+      if (k === 'categoria') delete st.filtros.subcategoria;
+      dibujar(true);
+    });
+    // Clics en gráficos (los arma vistas.js)
+    document.addEventListener('gm-accion', e => {
+      const a = e.detail || {};
+      if (a.filtro) alternarFiltro(a.filtro.campo, a.filtro.valor);
+      else if (a.rango) { fijarRango(D.deClave(a.rango[0]), D.deClave(a.rango[1]), true); dibujar(true); }
     });
   }
 
@@ -254,6 +296,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     st.seccion = location.hash.slice(1) || 'economico';
+    if (st.seccion === 'pagos') st.seccion = 'egresos';
     armarMenu();
     eventos();
     configurarGraficos();
