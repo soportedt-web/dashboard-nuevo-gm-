@@ -9,7 +9,7 @@
   const ALCANCE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 
   const st = { token: null, vence: 0, modelo: null, desde: null, hasta: null, preset: '12m', previo: null,
-    unidad: 'cer', seccion: 'economico', leidoA: null, gran: {}, filtros: {} };
+    unidad: 'cer', seccion: 'economico', leidoA: null, gran: {}, filtros: {}, rfm: '' };
   let clienteToken = null, esperaToken = null, graficos = [];
 
   // ---------- ingreso ----------
@@ -200,6 +200,7 @@
       if (el) graficos.push(new Chart(el, g.cfg));
     });
     if (r.alMontar) r.alMontar($('#contenido'));
+    V.aplicarOrdenes($('#contenido')); // cada tabla mantiene el orden elegido al tocar su encabezado
     if (mantenerScroll) { window.scrollTo(0, y); $('#principal').scrollTop = yp; }
     const hora = st.leidoA ? st.leidoA.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
     $('#estado-lectura').textContent = 'Datos leídos el ' + hora;
@@ -254,6 +255,15 @@
     // Controles dentro de las secciones
     const contenido = $('#contenido');
     contenido.addEventListener('click', e => {
+      // Ordenar una tabla tocando su encabezado (no redibuja)
+      const th = e.target.closest('thead th');
+      const o = e.target.closest('[data-ord]') || (th && th.querySelector('[data-ord]'));
+      if (o) return V.clicOrden(o);
+      // Abrir y cerrar categorías (no redibuja)
+      const todas = e.target.closest('[data-abrir-todas]');
+      if (todas) return V.abrirTodas(todas);
+      const grupo = e.target.closest('tr[data-grupo]');
+      if (grupo && !e.target.closest('button, a, input')) return V.alternarGrupo(grupo);
       const q = e.target.closest('[data-quitar]');
       if (q) { delete st.filtros[q.dataset.quitar]; return dibujar(true); }
       const b = e.target.closest('[data-control]');
@@ -261,6 +271,7 @@
         const ctl = b.dataset.control, val = b.dataset.valor;
         if (ctl === 'limpiarFiltros') st.filtros = {};
         else if (ctl.startsWith('gran.')) st.gran[ctl.slice(5)] = val;
+        else if (ctl === 'rfm') st.rfm = (b.tagName === 'TR' && st.rfm === val) ? '' : val; // tocar de nuevo el segmento vuelve a todos
         else return;
         return dibujar(true);
       }

@@ -206,24 +206,140 @@
   }
   const bloque = (titulo, cuerpo) => '<div class="bloque">' + (titulo ? '<h3>' + titulo + '</h3>' : '') + cuerpo + '</div>';
   const lienzo = (id, alto) => '<div class="grafico" style="height:' + (alto || 300) + 'px"><canvas id="' + id + '"></canvas></div>';
+  // Tablas. Opciones: total, alto, vacio, desplegable (filas _grupo / _padre que abren y cierran), abiertos (grupos a abrir sí o sí).
+  // Filas: _f/_v filtran el tablero; _ctl = { control, valor, activo } dispara un control de la sección; _grupo / _padre arman grupos.
+  // Todas se ordenan tocando el encabezado (ver ordenarTabla más abajo).
   function tablaHTML(cols, filas, opciones) {
     opciones = opciones || {};
     cols = cols.filter(Boolean);
-    const th = cols.map(c => '<th' + (c.num ? ' class="num"' : '') + '>' + c.t + '</th>').join('');
+    const clave = claveTabla(cols);
+    const desp = !!opciones.desplegable, forzados = new Set(opciones.abiertos || []);
+    const abierto = g => forzados.has(g) || ABIERTOS.has(clave + '|' + g);
+    const th = cols.map(c => '<th' + (c.num ? ' class="num"' : '') + '><button class="th-orden" data-ord="1" title="Ordenar por ' + esc(c.t.replace(/<[^>]+>/g, '')) + '">' +
+      c.t + '<span class="ord-flecha" aria-hidden="true"></span></button></th>').join('');
     const tr = filas.map(f => {
       let attr = '', cls = f._cls || '';
-      if (f._f && f._v !== undefined && f._v !== '') {
+      if (desp && f._grupo !== undefined) {
+        const ab = abierto(f._grupo);
+        attr = ' data-grupo="' + esc(f._grupo) + '" aria-expanded="' + ab + '" title="' + (ab ? 'Cerrar' : 'Ver') + ' el detalle de ' + esc(f._grupo) + '"';
+        cls += ' desplegable';
+      } else if (f._ctl) {
+        attr = ' data-control="' + f._ctl.control + '" data-valor="' + esc(f._ctl.valor) + '" title="' + esc(f._ctl.titulo || '') + '"';
+        cls += ' clic' + (f._ctl.activo ? ' activo' : '');
+      } else if (f._f && f._v !== undefined && f._v !== '') {
         attr = ' data-f="' + f._f + '" data-v="' + esc(f._v) + '" title="Filtrar por ' + esc(f._v) + '"';
         cls += ' clic' + (f._f.split(',').every(k => ACTIVOS[k] === f._v) ? ' activo' : '');
       }
+      if (desp && f._padre !== undefined) {
+        attr += ' data-padre="' + esc(f._padre) + '"';
+        cls += ' hijo' + (abierto(f._padre) ? '' : ' oculto');
+      }
       return '<tr' + (cls ? ' class="' + cls.trim() + '"' : '') + attr + '>' +
-        cols.map(c => '<td' + (c.num ? ' class="num"' : '') + '>' + (f[c.k] === undefined ? '' : f[c.k]) + '</td>').join('') + '</tr>';
+        cols.map((c, i) => '<td' + (c.num ? ' class="num"' : '') + '>' +
+          (desp && i === 0 && f._grupo !== undefined ? '<span class="despliegue" aria-hidden="true"></span>' : '') +
+          (f[c.k] === undefined ? '' : f[c.k]) + '</td>').join('') + '</tr>';
     }).join('');
     const pie = opciones.total ? '<tfoot><tr>' + cols.map(c => '<td' + (c.num ? ' class="num"' : '') + '>' +
       (opciones.total[c.k] === undefined ? '' : opciones.total[c.k]) + '</td>').join('') + '</tr></tfoot>' : '';
-    return '<div class="tabla-envoltorio' + (opciones.alto ? ' tabla-alta' : '') + '"><table><thead><tr>' + th +
-      '</tr></thead><tbody>' + (tr || '<tr><td colspan="' + cols.length + '" class="vacio">' + (opciones.vacio || 'No hay datos en este período.') + '</td></tr>') +
+    return '<div class="tabla-envoltorio' + (opciones.alto ? ' tabla-alta' : '') + '"><table data-tabla="' + esc(clave) + '"' + (desp ? ' data-desplegable="1"' : '') + '><thead><tr>' + th +
+      '</tr></thead><tbody>' + (tr || '<tr class="fila-vacia"><td colspan="' + cols.length + '" class="vacio">' + (opciones.vacio || 'No hay datos en este período.') + '</td></tr>') +
       '</tbody>' + pie + '</table></div>';
+  }
+  // Botones "Abrir todas / Cerrar todas" para la cabecera de un panel con tabla desplegable
+  const botonesDespliegue = () => '<div class="unidad botonera" role="group"><button class="segmento" data-abrir-todas="1">Abrir todas</button>' +
+    '<button class="segmento" data-abrir-todas="0">Cerrar todas</button></div>';
+
+  // ---------- grupos que abren y cierran ----------
+  // Se recuerdan mientras la página esté abierta, aunque se cambie de período o de sección.
+  const ABIERTOS = new Set();
+  const claveTabla = cols => cols.map(c => String(c.t).replace(/<[^>]+>/g, '')).join('|');
+  function alternarGrupo(fila, abrir) {
+    const tabla = fila.closest('table'); if (!tabla) return;
+    const g = fila.dataset.grupo, k = tabla.dataset.tabla + '|' + g;
+    const ab = abrir === undefined ? fila.getAttribute('aria-expanded') !== 'true' : abrir;
+    if (ab) ABIERTOS.add(k); else ABIERTOS.delete(k);
+    fila.setAttribute('aria-expanded', String(ab));
+    fila.title = (ab ? 'Cerrar' : 'Ver') + ' el detalle de ' + g;
+    tabla.querySelectorAll('tbody tr[data-padre]').forEach(tr => { if (tr.dataset.padre === g) tr.classList.toggle('oculto', !ab); });
+  }
+  function abrirTodas(boton) {
+    const panelEl = boton.closest('.panel'); if (!panelEl) return;
+    const abrir = boton.dataset.abrirTodas === '1';
+    panelEl.querySelectorAll('table[data-desplegable] tbody tr[data-grupo]').forEach(tr => alternarGrupo(tr, abrir));
+  }
+
+  // ---------- ordenar tocando el encabezado ----------
+  // Números: primer toque de mayor a menor. Texto: A→Z. Fechas (dd/mm/aaaa): de la más nueva a la más vieja.
+  // Las filas de grupo se ordenan entre sí y arrastran sus filas hijas, que se ordenan dentro del grupo.
+  const ORDEN = new Map(); // clave de tabla → { col, dir }
+  const RX_FECHA = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+  function valorCelda(tr, col, tipo) {
+    const td = tr.cells[col]; if (!td) return null;
+    const t = td.textContent.replace(/\s+/g, ' ').trim();
+    if (tipo === 'fecha') { const m = t.match(RX_FECHA); return m ? +(m[3] + m[2] + m[1]) : null; }
+    if (tipo === 'num') {
+      if (!t || t === '–' || t === 's/d') return null;
+      if (/^nuevo$/i.test(t)) return Infinity;
+      if (/^\d-\d-\d$/.test(t)) return +t.replace(/-/g, '');
+      const neg = /^[^\d]*[−-]/.test(t); // "−$ 1.234", "−3,1 %"
+      const s = t.replace(/[^\d,]/g, '').replace(',', '.');
+      if (!s) return null;
+      const n = parseFloat(s);
+      return isNaN(n) ? null : (neg ? -n : n);
+    }
+    return t || null;
+  }
+  function tipoColumna(tabla, col) {
+    const th = tabla.tHead && tabla.tHead.rows[0].cells[col];
+    if (th && th.classList.contains('num')) return 'num';
+    const vals = [...tabla.tBodies[0].rows].map(tr => tr.cells[col] ? tr.cells[col].textContent.trim() : '').filter(Boolean);
+    return vals.length && vals.every(v => RX_FECHA.test(v)) ? 'fecha' : 'texto';
+  }
+  function ordenarTabla(tabla, col, dir) {
+    const tb = tabla.tBodies[0]; if (!tb) return;
+    const filas = [...tb.rows];
+    if (!filas.length || filas[0].classList.contains('fila-vacia')) return;
+    const tipo = tipoColumna(tabla, col);
+    // Bloques: una fila de grupo con sus hijas, o una fila suelta
+    const bloques = []; let actual = null;
+    filas.forEach(tr => {
+      const esGrupo = tr.classList.contains('grupo');
+      const esHija = tr.hasAttribute('data-padre') || (!esGrupo && actual && actual.grupo && tr.querySelector('.sangria'));
+      if (esHija && actual) actual.hijas.push(tr);
+      else { actual = { cab: tr, hijas: [], grupo: esGrupo }; bloques.push(actual); }
+    });
+    const comparar = (a, b) => {
+      const va = valorCelda(a, col, tipo), vb = valorCelda(b, col, tipo);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      const r = tipo === 'texto' ? String(va).localeCompare(String(vb), 'es', { numeric: true, sensitivity: 'base' }) : (va < vb ? -1 : va > vb ? 1 : 0);
+      return dir === 'asc' ? r : -r;
+    };
+    // Estable: ante empate queda el orden original
+    const estable = (arr, f) => arr.map((x, i) => [x, i]).sort((p, q) => f(p[0], q[0]) || p[1] - q[1]).map(p => p[0]);
+    const ordenados = estable(bloques, (a, b) => comparar(a.cab, b.cab));
+    const frag = document.createDocumentFragment();
+    ordenados.forEach(bq => { frag.appendChild(bq.cab); estable(bq.hijas, comparar).forEach(h => frag.appendChild(h)); });
+    tb.appendChild(frag);
+    [...tabla.tHead.rows[0].cells].forEach((th, i) => {
+      th.setAttribute('aria-sort', i === col ? (dir === 'asc' ? 'ascending' : 'descending') : 'none');
+      const fl = th.querySelector('.ord-flecha'); if (fl) fl.textContent = i === col ? (dir === 'asc' ? ' ▲' : ' ▼') : '';
+    });
+  }
+  function clicOrden(boton) {
+    const th = boton.closest('th'), tabla = boton.closest('table'); if (!th || !tabla) return;
+    const col = th.cellIndex, k = tabla.dataset.tabla, prev = ORDEN.get(k);
+    const dir = prev && prev.col === col ? (prev.dir === 'asc' ? 'desc' : 'asc') : (tipoColumna(tabla, col) === 'texto' ? 'asc' : 'desc');
+    ORDEN.set(k, { col, dir });
+    ordenarTabla(tabla, col, dir);
+  }
+  // Después de redibujar, cada tabla vuelve al orden que se le había elegido
+  function aplicarOrdenes(raiz) {
+    (raiz || document).querySelectorAll('table[data-tabla]').forEach(t => {
+      const o = ORDEN.get(t.dataset.tabla);
+      if (o && o.col < t.tHead.rows[0].cells.length) ordenarTabla(t, o.col, o.dir);
+    });
   }
   function botonera(control, actual, opciones) {
     return '<div class="unidad botonera" role="group">' + opciones.map(([v, t]) =>
@@ -246,13 +362,22 @@
       y: { stacked: !!apilado, grid: { color: '#E4E7E6' }, border: { display: false }, ticks: { callback: tickPesos } }
     };
   }
+  // Leyenda: si una serie tiene un color por barra (meses resaltados), el cuadradito usa el color pleno
+  function etiquetasLeyenda(chart) {
+    const base = global.Chart.defaults.plugins.legend.labels.generateLabels(chart);
+    base.forEach(l => {
+      const d = chart.data.datasets[l.datasetIndex];
+      if (d && Array.isArray(d.backgroundColor)) { l.fillStyle = d.borderColor; l.strokeStyle = d.borderColor; }
+    });
+    return base;
+  }
   function barras(labels, datasets, apilado, extra) {
     return {
       type: 'bar', data: { labels, datasets },
       options: Object.assign({
         responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
         scales: ejes(apilado),
-        plugins: { legend: { position: 'bottom', align: 'start', labels: { sort: (a, b) => a.datasetIndex - b.datasetIndex } },
+        plugins: { legend: { position: 'bottom', align: 'start', labels: { sort: (a, b) => a.datasetIndex - b.datasetIndex, generateLabels: etiquetasLeyenda } },
           tooltip: { callbacks: { label: valorTooltip } } }
       }, extra || {})
     };
@@ -317,6 +442,23 @@
   const rangoTxt = r => ({ rango: [claveDia(r[0]), claveDia(r[1])] });
   function autoGran(c) { return c.dias <= 31 ? 'dia' : c.dias <= 120 ? 'semana' : 'mes'; }
   const granDe = (st, k, c) => (st.gran && st.gran[k]) || autoGran(c);
+
+  // Ventana fija de 12 meses que termina en el mes de la fecha "hasta", sin importar el largo del período.
+  // Los meses que caen dentro del período elegido se marcan (en los gráficos van en color pleno).
+  function doceMeses(c, hoy) {
+    const fin = iniMes(c.hasta), sel = new Set(c.sel), h = sinHora(hoy);
+    const claves = [];
+    for (let i = 11; i >= 0; i--) claves.push(claveMes(new Date(fin.getFullYear(), fin.getMonth() - i, 1)));
+    const completo = k => finMes(deClave(k)) < h;
+    return {
+      claves, set: new Set(claves), enPeriodo: claves.map(k => sel.has(k)), completo,
+      labels: claves.map(k => F.mes(k) + (completo(k) ? '' : ' *')),
+      rango: k => [deClave(k), menor(finMes(deClave(k)), h)],
+      desde: F.mes(claves[0]), hasta: F.mes(claves[11])
+    };
+  }
+  // Color pleno para los meses del período elegido; tenue para el resto
+  const colores = (marcas, fuerte, suave) => marcas.map(m => m ? fuerte : suave);
 
   // Gráfico de evolución. Tocar una barra acota el período a ese día/semana/mes;
   // en los apilados, tocar un color filtra por esa serie.
@@ -389,31 +531,33 @@
           cls: Math.abs(pp) <= 0.05 ? 'neutro' : pp > 0 ? 'bien' : 'mal', title: 'Año anterior: ' + F.pct(cR.ant / cV.ant) };
       }
     }
-    const g = granDe(st, 'economico', c);
-    const t = tramos(c, g);
-    const vM = agrupar(c.ventas, t.deX, c.v), eM = agrupar(c.egresos, t.deX, c.v);
+    // Gráfico: siempre los 12 meses que terminan en el mes elegido (no depende del largo del período)
+    const t = doceMeses(c, modelo.hoy);
+    const enVentana = x => t.set.has(x.mes);
+    const vM = agrupar(c.all.ventas.filter(enVentana), x => x.mes, c.v), eM = agrupar(c.all.egresos.filter(enVentana), x => x.mes, c.v);
     const serieV = t.claves.map(k => vM.get(k) || 0), serieE = t.claves.map(k => eM.get(k) || 0);
     const serieR = serieV.map((x, i) => x - serieE[i]);
     const serieMg = serieV.map((x, i) => x ? serieR[i] / x : null);
 
-    // Punto de equilibrio: solo meses completos dentro del período
-    const mesesPE = c.sel.filter(m => { const d = deClave(m); return d >= c.desde && finMes(d) <= c.hasta && d >= c.ini.eDet && (!c.ini.vDatos || d >= c.ini.vDatos); });
+    // Punto de equilibrio: los mismos 12 meses; el promedio usa solo los meses completos con egresos clasificados
+    const valePE = k => { const d = deClave(k); return d >= c.ini.eDet && (!c.ini.vDatos || d >= c.ini.vDatos); };
+    const mesesPE = t.claves.filter(k => valePE(k) && t.completo(k));
     const sPE = new Set(mesesPE);
-    const egPE = c.egresos.filter(x => sPE.has(x.mes));
+    const egPE = c.all.egresos.filter(x => sPE.has(x.mes));
     const fijos = sum(egPE.filter(x => x.clas === 'Fijo'), c.v), variables = sum(egPE.filter(x => x.clas === 'Variable'), c.v);
     const sinClas = sum(egPE.filter(x => x.clas === 'Sin clasificar'), c.v);
-    const ventasPE = sum(c.ventas.filter(x => sPE.has(x.mes)), c.v);
+    const ventasPE = sum(c.all.ventas.filter(x => sPE.has(x.mes)), c.v);
     const n = mesesPE.length;
     const fijoMes = n ? fijos / n : 0, ventaMes = n ? ventasPE / n : 0;
     const ratioVar = ventasPE ? variables / ventasPE : NaN;
     const pe = (n && ratioVar < 1) ? fijoMes / (1 - ratioVar) : NaN;
     const margenSeg = isFinite(pe) && ventaMes ? (ventaMes - pe) / ventaMes : NaN;
-    const clasM = k => { const m = agrupar(egPE.filter(x => x.clas === k), x => x.mes, c.v); return mesesPE.map(mm => m.get(mm) || 0); };
-    const vMes = agrupar(c.ventas.filter(x => sPE.has(x.mes)), x => x.mes, c.v);
+    const egBarras = c.all.egresos.filter(x => t.set.has(x.mes) && valePE(x.mes));
+    const clasM = k => { const m = agrupar(egBarras.filter(x => x.clas === k), x => x.mes, c.v); return t.claves.map(mm => valePE(mm) ? (m.get(mm) || 0) : null); };
 
     const bloquePE = !n
       ? '<p class="vacio">El punto de equilibrio se calcula con meses completos desde ' + F.mesLargo(global.CONFIG.EQUILIBRIO_DESDE) +
-        '. Elegí un período que incluya al menos un mes entero.</p>'
+        '. Entre ' + t.desde + ' y ' + t.hasta + ' no hay ningún mes completo con egresos clasificados.</p>'
       : miniKpis([
         { titulo: 'Costos fijos por mes', valor: F.corto(fijoMes), completo: F.pesos(fijoMes) },
         { titulo: 'Variables sobre ventas', valor: F.pct(ratioVar) },
@@ -422,8 +566,12 @@
         { titulo: 'Ventas promedio por mes', valor: F.corto(ventaMes), completo: F.pesos(ventaMes) },
         { titulo: 'Margen de seguridad', valor: F.pct(margenSeg), ayuda: 'Cuánto pueden caer las ventas antes de perder plata' }
       ]) + lienzo('g-fv', 300);
-    const notaPE = n ? 'Promedio de ' + n + (n === 1 ? ' mes completo' : ' meses completos') + ' (' + F.mes(mesesPE[0]) + ' a ' + F.mes(mesesPE[n - 1]) + ').' +
+    const parcial = t.claves.some(k => !t.completo(k));
+    const notaPE = n ? 'Los indicadores son el promedio de ' + n + (n === 1 ? ' mes completo' : ' meses completos') + ' del gráfico (' + F.mes(mesesPE[0]) + ' a ' + F.mes(mesesPE[n - 1]) + '), no del período elegido arriba.' +
+      (parcial ? ' El mes marcado con * todavía no terminó: se muestra pero no entra en el promedio.' : '') +
       (sinClas ? ' Hay ' + F.pesos(sinClas) + ' sin clasificar que no entran en el cálculo.' : '') + ' Tocá Fijos o Variables para filtrar los egresos.' : '';
+    const notaVentana = 'Siempre los 12 meses que terminan en ' + t.hasta + ' (el mes de la fecha "hasta"); en color pleno, los meses del período elegido.' +
+      (parcial ? ' * mes en curso.' : '');
 
     const html = barraFiltros(st, modelo, c, ['ventas', 'egresos'], []) + hoja([
       { titulo: 'Ventas', valor: F.corto(ventas), completo: F.pesos(ventas), comp: textoComp(cV, true) },
@@ -431,12 +579,13 @@
       { titulo: 'Resultado', valor: F.corto(res), completo: F.pesos(res), comp: textoComp(cR, true), destacado: true },
       { titulo: 'Rentabilidad', valor: F.pct(ventas ? res / ventas : NaN), comp: cMg || textoComp(null), ayuda: 'Resultado ÷ ventas' }
     ]) +
-      panel('Ventas, egresos, resultado y rentabilidad', lienzo('g-ve', 340),
-        'Montos ' + c.unidadTxt + '; la rentabilidad se lee en el eje derecho. Tocá una barra para ver solo ese período.', '', botonera('gran.economico', g, ESCALAS_SIN_ACUM)) +
-      panel('Costos fijos, variables y punto de equilibrio', bloquePE, notaPE);
+      panel('Ventas, egresos, resultado y rentabilidad · últimos 12 meses', lienzo('g-ve', 340),
+        'Montos ' + c.unidadTxt + '; la rentabilidad se lee en el eje derecho. ' + notaVentana + ' Tocá una barra para ver solo ese mes.') +
+      panel('Costos fijos, variables y punto de equilibrio · últimos 12 meses', bloquePE, notaPE);
 
     const cfgVE = barras(t.labels, [
-      ds('Ventas', serieV, COL.cian), ds('Egresos', serieE, COL.magenta),
+      ds('Ventas', serieV, COL.cian, { backgroundColor: colores(t.enPeriodo, COL.cian, COL.cianClaro) }),
+      ds('Egresos', serieE, COL.magenta, { backgroundColor: colores(t.enPeriodo, COL.magenta, COL.magentaClaro) }),
       linea('Resultado', serieR, COL.tinta),
       linea('Rentabilidad', serieMg, COL.amarilloOscuro, { yAxisID: 'y1', borderDash: [6, 3], _fmt: 'pct' })
     ]);
@@ -445,12 +594,12 @@
     const graficos = [{ id: 'g-ve', cfg: cfgVE }];
     if (n) {
       const clases = ['Fijo', 'Variable', 'Sin clasificar'];
-      const cfg = barras(mesesPE.map(F.mes), [
+      const cfg = barras(t.labels, [
         ds('Fijos', clasM('Fijo'), COL.tinta, { stack: 'e' }),
         ds('Variables', clasM('Variable'), COL.magenta, { stack: 'e' }),
         ds('Sin clasificar', clasM('Sin clasificar'), COL.borde, { stack: 'e' }),
-        linea('Ventas', mesesPE.map(m => vMes.get(m) || 0), COL.cian, { stack: 'v' }),
-        linea('Punto de equilibrio', mesesPE.map(() => isFinite(pe) ? pe : null), COL.amarilloOscuro, { stack: 'pe', borderDash: [7, 4], pointRadius: 0, tension: 0, borderWidth: 3 })
+        linea('Ventas', serieV, COL.cian, { stack: 'v' }),
+        linea('Punto de equilibrio', t.claves.map(() => isFinite(pe) ? pe : null), COL.amarilloOscuro, { stack: 'pe', borderDash: [7, 4], pointRadius: 0, tension: 0, borderWidth: 3 })
       ], true);
       graficos.push({ id: 'g-fv', cfg: alClic(cfg, di => di < 3 ? { filtro: { campo: 'clasificacion', valor: clases[di] } } : null) });
     }
@@ -465,9 +614,8 @@
     const cC = comparar(c, c.all.cobros, x => x.monto, 'cobros');
     const cP = comparar(c, c.all.egresos, x => x.nom, 'egresos');
     const cN = cC && cP ? { act: cC.act - cP.act, ant: cC.ant - cP.ant } : null;
-    const g = granDe(st, 'financiero', c);
-    const t = tramos(c, g);
-    const cM = agrupar(c.cobros, t.deX, x => x.monto), pM = agrupar(c.egresos, t.deX, x => x.nom);
+    const t = doceMeses(c, modelo.hoy);
+    const cM = agrupar(c.all.cobros.filter(x => t.set.has(x.mes)), x => x.mes, x => x.monto), pM = agrupar(c.all.egresos.filter(x => t.set.has(x.mes)), x => x.mes, x => x.nom);
     const sC = t.claves.map(k => cM.get(k) || 0), sP = t.claves.map(k => pM.get(k) || 0);
     let acu = 0; const sA = sC.map((x, i) => (acu += x - sP[i]));
 
@@ -482,13 +630,15 @@
       { titulo: 'Flujo neto', valor: F.corto(neto), completo: F.pesos(neto), destacado: true, comp: textoComp(cN, true), ayuda: 'Cobros − pagos' },
       { titulo: 'Cobros sobre ventas', valor: F.pct(ventasNom ? cob / ventasNom : NaN), ayuda: 'Cobrado ÷ vendido en el período, en pesos nominales' }
     ]) +
-      panel('Cobros y pagos', lienzo('g-cp', 320), 'Por fecha de cobro y de pago, en pesos nominales. La línea es el saldo acumulado desde el inicio del período. Tocá una barra para ver solo ese período.',
-        '', botonera('gran.financiero', g, ESCALAS_SIN_ACUM)) +
+      panel('Cobros y pagos · últimos 12 meses', lienzo('g-cp', 320), 'Por fecha de cobro y de pago, en pesos nominales. Siempre los 12 meses que terminan en ' + t.hasta +
+        ' (el mes de la fecha "hasta"); en color pleno, los meses del período elegido. La línea es el saldo acumulado desde ' + t.desde + '.' +
+        (t.claves.some(k => !t.completo(k)) ? ' * mes en curso.' : '') + ' Tocá una barra para ver solo ese mes.') +
       panel('Entradas y salidas por medio', tablaHTML(
         [{ k: 'm', t: 'Medio' }, { k: 'c', t: 'Cobros', num: true }, { k: 'p', t: 'Pagos', num: true }, { k: 'n', t: 'Neto', num: true }],
         filas, { total: { m: 'Total', c: F.pesos(cob), p: F.pesos(pag), n: F.pesos(neto) } }),
       'Un neto negativo indica que por ese medio se pagó más de lo que se cobró. Tocá una fila para filtrar cobros y pagos por ese medio.');
-    const cfg = barras(t.labels, [ds('Cobros', sC, COL.cian), ds('Pagos', sP, COL.magenta), linea('Saldo acumulado', sA, COL.tinta)]);
+    const cfg = barras(t.labels, [ds('Cobros', sC, COL.cian, { backgroundColor: colores(t.enPeriodo, COL.cian, COL.cianClaro) }),
+      ds('Pagos', sP, COL.magenta, { backgroundColor: colores(t.enPeriodo, COL.magenta, COL.magentaClaro) }), linea('Saldo acumulado', sA, COL.tinta)]);
     return { html, graficos: [{ id: 'g-cp', cfg: alClic(cfg, (di, i) => di < 2 ? rangoTxt(t.rango(t.claves[i])) : null) }] };
   }
 
@@ -578,11 +728,15 @@
     const totDet = sum(det, c.v);
     const dCat = deltas(c, detTodas, x => x.categoria, c.v, 'ventasDet'), dSub = deltas(c, detTodas, x => x.categoria + '|' + x.subcategoria, c.v, 'ventasDet');
     const colD = c.comp.ventasDet ? { k: 'd', t: '%Δ', num: true } : null;
-    const filasCat = [];
+    // Categorías cerradas; cada una se abre para ver sus subcategorías. Se abren solas si están filtradas.
+    const filasCat = [], catAbiertas = [];
+    const flt = st.filtros || {};
     ordenar(agrupar(det, x => x.categoria, c.v)).forEach(([k, m]) => {
-      filasCat.push({ c: esc(k), m: F.pesos(m), d: celDelta(dCat, k), p: F.pct(totDet ? m / totDet : NaN), _cls: 'grupo', _f: 'categoria', _v: k });
-      ordenar(agrupar(det.filter(x => x.categoria === k), x => x.subcategoria, c.v)).forEach(([s, ms]) =>
-        filasCat.push({ c: '<span class="sangria">' + esc(s) + '</span>', m: F.pesos(ms), d: celDelta(dSub, k + '|' + s), p: F.pct(totDet ? ms / totDet : NaN), _f: 'subcategoria', _v: s }));
+      const subs = ordenar(agrupar(det.filter(x => x.categoria === k), x => x.subcategoria, c.v));
+      if (flt.categoria === k || subs.some(([s]) => flt.subcategoria === s)) catAbiertas.push(k);
+      filasCat.push({ c: esc(k) + ' <span class="cuenta-hijos">' + subs.length + '</span>', m: F.pesos(m), d: celDelta(dCat, k), p: F.pct(totDet ? m / totDet : NaN), _cls: 'grupo', _grupo: k });
+      subs.forEach(([s, ms]) =>
+        filasCat.push({ c: '<span class="sangria">' + esc(s) + '</span>', m: F.pesos(ms), d: celDelta(dSub, k + '|' + s), p: F.pct(totDet ? ms / totDet : NaN), _f: 'subcategoria', _v: s, _padre: k }));
     });
     const dTipo = deltas(c, detTodas, x => x.tipoCliente, c.v, 'ventasDet');
     const tipos = ordenar(agrupar(det, x => x.tipoCliente, c.v));
@@ -590,8 +744,9 @@
     const cDetTot = comparar(c, detTodas, c.v, 'ventasDet');
     const pCat = '<div class="dos-columnas dos-columnas-ancha">' +
       panel('Categorías y subcategorías', tablaHTML([{ k: 'c', t: 'Categoría / subcategoría' }, { k: 'm', t: 'Ventas', num: true }, colD, { k: 'p', t: '%', num: true }],
-        filasCat, { alto: true, total: { c: 'Total', m: F.pesos(totDet), d: totDelta(cDetTot), p: F.pct(1) } }),
-      'Según Padrones de la planilla 2.3. %Δ contra las mismas fechas del año anterior.') +
+        filasCat, { alto: true, desplegable: true, abiertos: catAbiertas, total: { c: 'Total', m: F.pesos(totDet), d: totDelta(cDetTot), p: F.pct(1) } }),
+      'Tocá una categoría para ver sus subcategorías; tocá una subcategoría para filtrar todo el tablero. Para filtrar por categoría, usá el desplegable "Categoría" de arriba. ' +
+        'Según Padrones de la planilla 2.3. %Δ contra las mismas fechas del año anterior.', '', botonesDespliegue()) +
       panel('Tipo de cliente', lienzo('g-tipo', 180) + '<div class="separa"></div>' + tablaHTML([{ k: 't', t: 'Tipo' }, { k: 'm', t: 'Ventas', num: true }, colD, { k: 'p', t: '%', num: true }],
         tipos.map(([t, m]) => ({ t: esc(t), m: F.pesos(m), d: celDelta(dTipo, t), p: F.pct(totDet ? m / totDet : NaN), _f: 'tipoCliente', _v: t }))),
       'Según la columna "Tipo de cliente" de Padrones.') + '</div>';
@@ -695,15 +850,30 @@
       m.set(b, (m.get(b) || 0) + 1);
     });
 
+    // Segmento elegido (st.rfm): desde la botonera o tocando una fila de la tabla de segmentos
+    const segSel = SEGMENTOS.some(s => s.n === st.rfm) ? st.rfm : '';
     const filasSeg = SEGMENTOS.map(s => {
       const a = lista.filter(x => x.seg === s.n); if (!a.length) return null;
       const m = sum(a, x => x.monto);
       return { s: '<span class="seg seg-' + slug(s.n) + '">' + s.n + '</span>', a: s.accion, n: F.entero(a.length), pn: F.pct(nCli ? a.length / nCli : NaN, 0),
-        m: F.pesos(m), pm: F.pct(montoIdent ? m / montoIdent : NaN, 0), r: F.entero(sum(a, x => x.r) / a.length), f: (sum(a, x => x.f) / a.length).toLocaleString('es-AR', { maximumFractionDigits: 1 }) };
+        m: F.pesos(m), pm: F.pct(montoIdent ? m / montoIdent : NaN, 0), r: F.entero(sum(a, x => x.r) / a.length), f: (sum(a, x => x.f) / a.length).toLocaleString('es-AR', { maximumFractionDigits: 1 }),
+        _ctl: { control: 'rfm', valor: s.n, activo: segSel === s.n, titulo: segSel === s.n ? 'Volver a ver todos los clientes' : 'Ver los clientes de ' + s.n } };
     }).filter(Boolean);
+    const cuentaSeg = n => lista.filter(x => x.seg === n).length;
+    const segmentador = '<div class="segmentador"><span class="segmentador-titulo">Segmento</span>' + botonera('rfm', segSel,
+      [['', 'Todos (' + F.entero(nCli) + ')']].concat(SEGMENTOS.filter(s => cuentaSeg(s.n)).map(s => [s.n, s.n + ' (' + F.entero(cuentaSeg(s.n)) + ')'])).concat(
+        segSel && !cuentaSeg(segSel) ? [[segSel, segSel + ' (0)']] : [])) + '</div>';
+    const listaVer = segSel ? lista.filter(x => x.seg === segSel) : lista;
+    const segInfo = segSel ? SEGMENTOS.find(s => s.n === segSel) : null;
+    const montoSeg = sum(listaVer, x => x.monto);
+    const cabSeg = segInfo
+      ? '<div class="seg-elegido"><span class="seg seg-' + slug(segSel) + '">' + segSel + '</span> <b>' + F.entero(listaVer.length) + (listaVer.length === 1 ? ' cliente' : ' clientes') + '</b> · ' +
+        F.pesos(montoSeg) + ' (' + F.pct(montoIdent ? montoSeg / montoIdent : NaN, 0) + ' de las ventas identificadas) · <i>' + segInfo.accion + '</i> ' +
+        '<button class="enlace" data-control="rfm" data-valor="">Ver todos los segmentos</button></div>'
+      : '';
     const dCli = deltas(c, detTodas.filter(x => !esCF(x.cliente)), x => x.cliente, c.v, 'ventasDet');
     const colD = c.comp.ventasDet ? { k: 'd', t: '%Δ', num: true } : null;
-    const filasCli = lista.map(x => ({ c: esc(x.nombre), t: esc(x.tipo), s: '<span class="seg seg-' + slug(x.seg) + '">' + x.seg + '</span>',
+    const filasCli = listaVer.map(x => ({ c: esc(x.nombre), t: esc(x.tipo), s: '<span class="seg seg-' + slug(x.seg) + '">' + x.seg + '</span>',
       m: F.pesos(x.monto), d: celDelta(dCli, x.nombre), p: F.pct(totDet ? x.monto / totDet : NaN), f: F.entero(x.f), tk: F.pesos(x.monto / x.f),
       r: F.entero(x.r), rfm: x.sr + '-' + x.sf + '-' + x.sm, _cls: x.seg === 'En riesgo' ? 'alerta' : '', _f: 'cliente', _v: x.nombre }));
     const cfMonto = sum(det.filter(x => esCF(x.cliente)), c.v);
@@ -719,11 +889,11 @@
     ]) +
       bloque('Segmentos', tablaHTML([{ k: 's', t: 'Segmento' }, { k: 'a', t: 'Qué hacer' }, { k: 'n', t: 'Clientes', num: true }, { k: 'pn', t: '%', num: true },
         { k: 'm', t: 'Ventas', num: true }, { k: 'pm', t: '%', num: true }, { k: 'r', t: 'Días sin comprar', num: true }, { k: 'f', t: 'Compras', num: true }],
-      filasSeg, { vacio: 'No hay clientes identificados en el período.' })) +
+      filasSeg, { vacio: 'No hay clientes identificados en el período.' }) + '<p class="nota">Tocá un segmento para ver sus clientes abajo; tocalo de nuevo para volver a todos.</p>') +
       bloque('Clientes nuevos y que vuelven', lienzo('g-rec', 220)) +
-      bloque('Detalle por cliente', tablaHTML([{ k: 'c', t: 'Cliente' }, { k: 't', t: 'Tipo' }, { k: 's', t: 'Segmento' }, { k: 'm', t: 'Ventas', num: true }, colD,
+      bloque(segInfo ? 'Clientes del segmento ' + segSel : 'Detalle por cliente', segmentador + cabSeg + tablaHTML([{ k: 'c', t: 'Cliente' }, { k: 't', t: 'Tipo' }, { k: 's', t: 'Segmento' }, { k: 'm', t: 'Ventas', num: true }, colD,
         { k: 'p', t: '% ventas', num: true }, { k: 'f', t: 'Compras', num: true }, { k: 'tk', t: 'Ticket', num: true }, { k: 'r', t: 'Días sin comprar', num: true }, { k: 'rfm', t: 'R-F-M', num: true }],
-      filasCli, { alto: true })),
+      filasCli, { alto: true, vacio: segSel ? 'Ningún cliente cae en "' + segSel + '" en este período.' : 'No hay clientes identificados en el período.' })),
     'RFM: R = días desde la última compra hasta el ' + F.fecha(c.hasta) + ', F = cantidad de compras en el período, M = monto. Cada uno va de 1 a 5 comparando ' +
       'con el resto de los clientes del período (5 = mejor); funciona mejor con 6 o 12 meses. Días sin comprar y compras de la tabla de segmentos son promedios. ' +
       'Tocá un cliente para filtrar todo el tablero (también Cobros y Cuentas por cobrar). Consumidor final no entra: ' + F.pesos(cfMonto) + ' (' + F.pct(totDet ? cfMonto / totDet : NaN) + ' de las ventas).');
@@ -787,13 +957,19 @@
     const colD = c.comp.egresos ? { k: 'd', t: '%Δ', num: true } : null;
 
     const dT = deltas(c, c.all.egresos, x => x.tipo, c.v, 'egresos'), dS = deltas(c, c.all.egresos, x => x.tipo + '|' + x.sub, c.v, 'egresos');
-    const filas = [];
+    // Tipos cerrados; cada uno se abre para ver sus subconceptos. Se abren solos si están filtrados.
+    const filas = [], tiposAbiertos = [];
+    const flt = st.filtros || {};
     ordenar(agrupar(c.egresos, x => x.tipo, c.v)).forEach(([t, m]) => {
-      filas.push({ c: esc(t), cl: '', m: F.pesos(m), d: celDelta(dT, t), p: F.pct(total ? m / total : NaN), pv: F.pct(ventas ? m / ventas : NaN), _cls: 'grupo', _f: 'tipoEgreso', _v: t });
       const subs = c.egresos.filter(x => x.tipo === t);
       const clasSub = new Map(subs.map(x => [x.sub, x.clas]));
-      ordenar(agrupar(subs, x => x.sub, c.v)).forEach(([s, ms]) =>
-        filas.push({ c: '<span class="sangria">' + esc(s) + '</span>', cl: clasSub.get(s), m: F.pesos(ms), d: celDelta(dS, t + '|' + s), p: F.pct(total ? ms / total : NaN), pv: F.pct(ventas ? ms / ventas : NaN), _f: 'subconcepto', _v: s }));
+      const subsOrd = ordenar(agrupar(subs, x => x.sub, c.v));
+      const clases = [...new Set(subs.map(x => x.clas))];
+      if (flt.tipoEgreso === t || subsOrd.some(([s]) => flt.subconcepto === s)) tiposAbiertos.push(t);
+      filas.push({ c: esc(t) + ' <span class="cuenta-hijos">' + subsOrd.length + '</span>', cl: clases.length === 1 ? clases[0] : 'Mixta', m: F.pesos(m), d: celDelta(dT, t),
+        p: F.pct(total ? m / total : NaN), pv: F.pct(ventas ? m / ventas : NaN), _cls: 'grupo', _grupo: t });
+      subsOrd.forEach(([s, ms]) =>
+        filas.push({ c: '<span class="sangria">' + esc(s) + '</span>', cl: clasSub.get(s), m: F.pesos(ms), d: celDelta(dS, t + '|' + s), p: F.pct(total ? ms / total : NaN), pv: F.pct(ventas ? ms / ventas : NaN), _f: 'subconcepto', _v: s, _padre: t }));
     });
     const dP = deltas(c, c.all.egresos, x => x.proveedor, c.v, 'egresos');
     let acu = 0;
@@ -817,8 +993,9 @@
       panel('Egresos en el tiempo, por tipo', lienzo('g-em', 320), notaGraf(gE !== 'acum', 'Por fecha del egreso, ' + c.unidadTxt + '. Incluye retiros de Joaco (Sueldos).'), '', botonera('gran.egresos', gE, ESCALAS)) +
       panel('Detalle por tipo y subconcepto', tablaHTML([{ k: 'c', t: 'Concepto' }, { k: 'cl', t: 'Clasificación' }, { k: 'm', t: 'Monto', num: true }, colD,
         { k: 'p', t: '% egresos', num: true }, { k: 'pv', t: '% ventas', num: true }],
-      filas, { alto: true, total: { c: 'Total', m: F.pesos(total), d: cE && cE.ant ? F.delta(cE.act, cE.ant) : '', p: F.pct(1), pv: F.pct(ventas ? total / ventas : NaN) } }),
-      'La clasificación fija/variable sale de Padrones de la planilla 1.1. "% ventas" es cuánto de lo vendido se lleva cada concepto.') +
+      filas, { alto: true, desplegable: true, abiertos: tiposAbiertos, total: { c: 'Total', m: F.pesos(total), d: cE && cE.ant ? F.delta(cE.act, cE.ant) : '', p: F.pct(1), pv: F.pct(ventas ? total / ventas : NaN) } }),
+      'Tocá un tipo de egreso para ver sus subconceptos; tocá un subconcepto para filtrar todo el tablero. Para filtrar por tipo, usá el desplegable "Tipo de egreso" de arriba o un color del gráfico. ' +
+        'La clasificación fija/variable sale de Padrones de la planilla 1.1 ("Mixta" si el tipo tiene subconceptos de las dos). "% ventas" es cuánto de lo vendido se lleva cada concepto.', '', botonesDespliegue()) +
       '<div class="dos-columnas">' +
       panel('Proveedores', tablaHTML([{ k: 'c', t: 'Proveedor' }, { k: 'm', t: 'Monto', num: true }, colD, { k: 'p', t: '%', num: true }, { k: 'a', t: '% acum.', num: true }], filasProv, { alto: true })) +
       panel('Medios de pago', tablaHTML([{ k: 'm', t: 'Medio de pago' }, { k: 'n', t: 'Pagos', num: true }, { k: 'v', t: 'Monto', num: true }, colD, { k: 'p', t: '%', num: true }],
@@ -919,6 +1096,7 @@
       if (a.length > LIM) h += '<p class="nota">Se muestran ' + LIM + ' de ' + a.length + '. Escribí algo para achicar la lista.</p>';
       if (nro && modelo.ventas.some(x => x.nro === nro)) h += detalleVenta(modelo, nro);
       out.innerHTML = h;
+      aplicarOrdenes(out);
     };
     let espera;
     inp.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(pintar, 150); });
@@ -964,5 +1142,5 @@
       desc: 'Quién debe, cuánto y desde hace cuánto, de las ventas hechas en las fechas elegidas.', fn: cxcVista }
   ];
 
-  global.Vistas = { SECCIONES, F, COL, CAMPOS_F, fechas: { sinHora, masDias, masAnios, iniMes, finMes, lunes, claveDia, deClave, diasEntre } };
+  global.Vistas = { SECCIONES, F, COL, CAMPOS_F, clicOrden, aplicarOrdenes, alternarGrupo, abrirTodas, fechas: { sinHora, masDias, masAnios, iniMes, finMes, lunes, claveDia, deClave, diasEntre } };
 })(typeof window !== 'undefined' ? window : globalThis);

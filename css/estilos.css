@@ -350,3 +350,38 @@ tr.activo td:first-child { box-shadow: inset 4px 0 0 var(--cian); }
 .panel .dos-columnas, .panel .tres-columnas { gap: 28px 32px; }
 .separa { height: 22px; }
 .detalle-venta { margin-top: 28px; padding-top: 24px; }
+
+/* ---------- ordenar tocando el encabezado ---------- */
+.th-orden {
+  all: unset; box-sizing: border-box; display: flex; width: 100%; align-items: center; gap: 2px; cursor: pointer;
+  font: inherit; font-weight: 600; color: inherit; white-space: nowrap;
+}
+th.num .th-orden { justify-content: flex-end; }
+.th-orden:hover { color: var(--tinta); text-decoration: underline; text-underline-offset: 3px; }
+.th-orden:focus-visible { outline: 2px solid var(--magenta); outline-offset: 2px; border-radius: 2px; }
+th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--tinta); }
+.ord-flecha { font-size: 10px; color: var(--magenta); }
+
+/* ---------- categorías que abren y cierran ---------- */
+tr.desplegable { cursor: pointer; }
+tr.desplegable:hover td { background: #EEF0EE; }
+.despliegue { display: inline-block; width: 16px; color: var(--tinta); font-size: 12px; }
+.despliegue::before { content: '▸'; }
+tr.desplegable[aria-expanded="true"] .despliegue::before { content: '▾'; }
+tr.hijo.oculto { display: none; }
+tr.hijo td:first-child { padding-left: 22px; }
+.cuenta-hijos {
+  display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px;
+  background: var(--papel); border: 1px solid var(--linea); font-size: 11px; font-weight: 600; color: var(--texto-3); text-align: center;
+}
+
+/* ---------- segmentador RFM ---------- */
+.segmentador { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
+.segmentador-titulo { font-size: 13px; color: var(--texto-2); }
+.segmentador .botonera { flex-wrap: wrap; }
+.segmentador .segmento { margin-left: -1px; border-radius: 0; }
+.segmentador .segmento:first-child { margin-left: 0; border-radius: 4px 0 0 4px; }
+.segmentador .segmento:last-child { border-radius: 0 4px 4px 0; }
+.seg-elegido { margin: 0 0 14px; padding: 10px 14px; background: var(--campo); border-left: 4px solid var(--cian); font-size: 14px; color: var(--texto-2); }
+.seg-elegido b { color: var(--tinta); }
+.seg-elegido .enlace { margin-left: 6px; }
