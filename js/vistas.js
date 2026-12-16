@@ -643,21 +643,6 @@
   }
 
   // ---- Ventas ----
-  const SEGMENTOS = [
-    { n: 'Campeones', cond: (r, f) => r >= 4 && f >= 4, accion: 'Cuidarlos: atención prioritaria y pedirles que recomienden.' },
-    { n: 'Leales', cond: (r, f) => r >= 3 && f >= 3, accion: 'Ofrecerles productos de otras categorías.' },
-    { n: 'Nuevos o recientes', cond: (r, f) => r >= 4 && f <= 2, accion: 'Seguimiento para que vuelvan a comprar.' },
-    { n: 'En riesgo', cond: (r, f) => r <= 2 && f >= 3, accion: 'Contactar ya: compraban seguido y dejaron de venir.' },
-    { n: 'Dormidos', cond: (r, f) => r <= 2 && f <= 2, accion: 'Campaña de reactivación, o dejarlos ir.' },
-    { n: 'A desarrollar', cond: () => true, accion: 'Recordatorio con una propuesta concreta.' }
-  ];
-  function puntaje(valores, v, mayorEsMejor) {
-    const n = valores.length; if (n < 2) return 3;
-    let menos = 0, igual = 0;
-    valores.forEach(x => { if (x === v) igual++; else if (mayorEsMejor ? x < v : x > v) menos++; });
-    return Math.min(5, Math.max(1, 1 + Math.floor(5 * (menos + (igual - 1) / 2) / n)));
-  }
-  const slug = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]+/g, '-');
   const esDet = x => x.concepto !== 'Histórico sin detalle';
 
   function ventasVista(modelo, st) {
@@ -767,7 +752,7 @@
       filasProd, { alto: true }),
     prods.length ? 'Resaltados: los ' + n80 + ' productos (de ' + prods.length + ') que juntos hacen el 80 % de la facturación.' : '');
 
-    const pRFM = bloqueClientes(modelo, st, c, det, detTodas, totDet, gV);
+    const pCli = bloqueClientes(modelo, st, c, det, detTodas, totDet, gV);
 
     // --- descuentos ---
     let pDesc = '';
@@ -803,13 +788,13 @@
     }
 
     const html = barraFiltros(st, modelo, c, ['ventas'], [['tipoCliente', 'ventas'], ['categoria', 'ventas'], ['subcategoria', 'ventas'], ['cliente', 'ventas']]) +
-      kpis + pEvol + pObj + pCat + pProd + pRFM.html + pDesc;
+      kpis + pEvol + pObj + pCat + pProd + pCli.html + pDesc;
     const graficos = [{ id: 'g-vm', cfg: evolucion({ c, gran: gV, arrAll: todas, vf: c.v, ds: 'ventas', nombre: 'Ventas' }) }];
     if (hayPiso) graficos.push({ id: 'g-obj', cfg: barras(mesesAnio.map(F.mes), [
       ds('Ventas', serieVA, COL.cian), linea('Piso', piso, COL.gris, { borderDash: [5, 4], pointRadius: 0 }),
       linea('Objetivo', obj, COL.magenta, { pointRadius: 0 })]) });
     graficos.push({ id: 'g-tipo', cfg: barrasH(tipos, COL.cian, 'tipoCliente') });
-    return { html, graficos: graficos.concat(pRFM.graficos) };
+    return { html, graficos: graficos.concat(pCli.graficos) };
   }
   const mesAnt = m => (+m.slice(0, 4) - 1) + m.slice(4);
 
@@ -826,11 +811,6 @@
     });
     const lista = [...porCli.entries()].map(([k, o]) => ({ k, nombre: o.nombre, tipo: o.tipo, monto: o.monto, f: o.compras.size,
       r: Math.max(0, diasEntre(o.ultima, c.hasta) - 1), nuevo: primera.get(k) >= c.desde }));
-    const R = lista.map(x => x.r), Fq = lista.map(x => x.f), M = lista.map(x => x.monto);
-    lista.forEach(x => {
-      x.sr = puntaje(R, x.r, false); x.sf = puntaje(Fq, x.f, true); x.sm = puntaje(M, x.monto, true);
-      x.seg = SEGMENTOS.find(s => s.cond(x.sr, x.sf)).n;
-    });
     lista.sort((a, b) => b.monto - a.monto);
 
     const nCli = lista.length, nuevos = lista.filter(x => x.nuevo).length, repiten = lista.filter(x => x.f >= 2).length;
@@ -850,35 +830,14 @@
       m.set(b, (m.get(b) || 0) + 1);
     });
 
-    // Segmento elegido (st.rfm): desde la botonera o tocando una fila de la tabla de segmentos
-    const segSel = SEGMENTOS.some(s => s.n === st.rfm) ? st.rfm : '';
-    const filasSeg = SEGMENTOS.map(s => {
-      const a = lista.filter(x => x.seg === s.n); if (!a.length) return null;
-      const m = sum(a, x => x.monto);
-      return { s: '<span class="seg seg-' + slug(s.n) + '">' + s.n + '</span>', a: s.accion, n: F.entero(a.length), pn: F.pct(nCli ? a.length / nCli : NaN, 0),
-        m: F.pesos(m), pm: F.pct(montoIdent ? m / montoIdent : NaN, 0), r: F.entero(sum(a, x => x.r) / a.length), f: (sum(a, x => x.f) / a.length).toLocaleString('es-AR', { maximumFractionDigits: 1 }),
-        _ctl: { control: 'rfm', valor: s.n, activo: segSel === s.n, titulo: segSel === s.n ? 'Volver a ver todos los clientes' : 'Ver los clientes de ' + s.n } };
-    }).filter(Boolean);
-    const cuentaSeg = n => lista.filter(x => x.seg === n).length;
-    const segmentador = '<div class="segmentador"><span class="segmentador-titulo">Segmento</span>' + botonera('rfm', segSel,
-      [['', 'Todos (' + F.entero(nCli) + ')']].concat(SEGMENTOS.filter(s => cuentaSeg(s.n)).map(s => [s.n, s.n + ' (' + F.entero(cuentaSeg(s.n)) + ')'])).concat(
-        segSel && !cuentaSeg(segSel) ? [[segSel, segSel + ' (0)']] : [])) + '</div>';
-    const listaVer = segSel ? lista.filter(x => x.seg === segSel) : lista;
-    const segInfo = segSel ? SEGMENTOS.find(s => s.n === segSel) : null;
-    const montoSeg = sum(listaVer, x => x.monto);
-    const cabSeg = segInfo
-      ? '<div class="seg-elegido"><span class="seg seg-' + slug(segSel) + '">' + segSel + '</span> <b>' + F.entero(listaVer.length) + (listaVer.length === 1 ? ' cliente' : ' clientes') + '</b> · ' +
-        F.pesos(montoSeg) + ' (' + F.pct(montoIdent ? montoSeg / montoIdent : NaN, 0) + ' de las ventas identificadas) · <i>' + segInfo.accion + '</i> ' +
-        '<button class="enlace" data-control="rfm" data-valor="">Ver todos los segmentos</button></div>'
-      : '';
     const dCli = deltas(c, detTodas.filter(x => !esCF(x.cliente)), x => x.cliente, c.v, 'ventasDet');
     const colD = c.comp.ventasDet ? { k: 'd', t: '%Δ', num: true } : null;
-    const filasCli = listaVer.map(x => ({ c: esc(x.nombre), t: esc(x.tipo), s: '<span class="seg seg-' + slug(x.seg) + '">' + x.seg + '</span>',
+    const filasCli = lista.map(x => ({ c: esc(x.nombre), t: esc(x.tipo),
       m: F.pesos(x.monto), d: celDelta(dCli, x.nombre), p: F.pct(totDet ? x.monto / totDet : NaN), f: F.entero(x.f), tk: F.pesos(x.monto / x.f),
-      r: F.entero(x.r), rfm: x.sr + '-' + x.sf + '-' + x.sm, _cls: x.seg === 'En riesgo' ? 'alerta' : '', _f: 'cliente', _v: x.nombre }));
+      r: F.entero(x.r), _f: 'cliente', _v: x.nombre }));
     const cfMonto = sum(det.filter(x => esCF(x.cliente)), c.v);
 
-    const html = panel('Clientes: recurrencia y segmentos (RFM)', miniKpis([
+    const html = panel('Clientes: recurrencia', miniKpis([
       { titulo: 'Clientes identificados', valor: F.entero(nCli), ayuda: 'Compraron en el período, sin contar consumidor final' },
       { titulo: 'Clientes nuevos', valor: F.entero(nuevos), detalle: F.pct(nCli ? nuevos / nCli : NaN, 0) + ' del total', ayuda: 'Su primera compra registrada cae dentro del período' },
       { titulo: 'Compraron más de una vez', valor: F.pct(nCli ? repiten / nCli : NaN, 0), detalle: F.entero(repiten) + ' clientes', destacado: true },
@@ -887,16 +846,11 @@
         detalle: hayPrev && cliPrev.size ? volvieron + ' de ' + cliPrev.size : '',
         ayuda: 'Clientes del tramo anterior de igual largo (' + F.fecha(pDesde) + ' a ' + F.fecha(pHasta) + ') que volvieron a comprar' }
     ]) +
-      bloque('Segmentos', tablaHTML([{ k: 's', t: 'Segmento' }, { k: 'a', t: 'Qué hacer' }, { k: 'n', t: 'Clientes', num: true }, { k: 'pn', t: '%', num: true },
-        { k: 'm', t: 'Ventas', num: true }, { k: 'pm', t: '%', num: true }, { k: 'r', t: 'Días sin comprar', num: true }, { k: 'f', t: 'Compras', num: true }],
-      filasSeg, { vacio: 'No hay clientes identificados en el período.' }) + '<p class="nota">Tocá un segmento para ver sus clientes abajo; tocalo de nuevo para volver a todos.</p>') +
       bloque('Clientes nuevos y que vuelven', lienzo('g-rec', 220)) +
-      bloque(segInfo ? 'Clientes del segmento ' + segSel : 'Detalle por cliente', segmentador + cabSeg + tablaHTML([{ k: 'c', t: 'Cliente' }, { k: 't', t: 'Tipo' }, { k: 's', t: 'Segmento' }, { k: 'm', t: 'Ventas', num: true }, colD,
-        { k: 'p', t: '% ventas', num: true }, { k: 'f', t: 'Compras', num: true }, { k: 'tk', t: 'Ticket', num: true }, { k: 'r', t: 'Días sin comprar', num: true }, { k: 'rfm', t: 'R-F-M', num: true }],
-      filasCli, { alto: true, vacio: segSel ? 'Ningún cliente cae en "' + segSel + '" en este período.' : 'No hay clientes identificados en el período.' })),
-    'RFM: R = días desde la última compra hasta el ' + F.fecha(c.hasta) + ', F = cantidad de compras en el período, M = monto. Cada uno va de 1 a 5 comparando ' +
-      'con el resto de los clientes del período (5 = mejor); funciona mejor con 6 o 12 meses. Días sin comprar y compras de la tabla de segmentos son promedios. ' +
-      'Tocá un cliente para filtrar todo el tablero (también Cobros y Cuentas por cobrar). Consumidor final no entra: ' + F.pesos(cfMonto) + ' (' + F.pct(totDet ? cfMonto / totDet : NaN) + ' de las ventas).');
+      bloque('Detalle por cliente', tablaHTML([{ k: 'c', t: 'Cliente' }, { k: 't', t: 'Tipo' }, { k: 'm', t: 'Ventas', num: true }, colD,
+        { k: 'p', t: '% ventas', num: true }, { k: 'f', t: 'Compras', num: true }, { k: 'tk', t: 'Ticket', num: true }, { k: 'r', t: 'Días sin comprar', num: true }],
+      filasCli, { alto: true, vacio: 'No hay clientes identificados en el período.' })),
+    'Tocá un cliente para filtrar todo el tablero (también Cobros y Cuentas por cobrar). Consumidor final no entra: ' + F.pesos(cfMonto) + ' (' + F.pct(totDet ? cfMonto / totDet : NaN) + ' de las ventas).');
 
     const cfg = barras(t.labels, [ds('Nuevos', t.claves.map(k => nuevosB.get(k) || 0), COL.magenta, { _fmt: 'n' }),
       ds('Vuelven', t.claves.map(k => vuelvenB.get(k) || 0), COL.cian, { _fmt: 'n' })], true);

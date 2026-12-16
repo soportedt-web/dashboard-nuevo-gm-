@@ -97,6 +97,8 @@ h1, h2 { font-stretch: 72%; font-weight: 800; letter-spacing: -0.005em; line-hei
 .principal > * { max-width: 1240px; }
 .cabecera { margin-bottom: 22px; }
 .cabecera h1 { font-size: 48px; }
+.cabecera-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.cabecera-fila h1 { margin: 0; }
 .descripcion { margin: 10px 0 0; color: var(--texto-2); font-size: 16px; max-width: 68ch; }
 
 /* ---------- controles ---------- */
@@ -217,14 +219,6 @@ code { font-size: 13px; background: var(--campo); padding: 1px 5px; border-radiu
 .enlace { background: none; border: 0; padding: 0; color: var(--cian); text-decoration: underline; cursor: pointer; font-variant-numeric: tabular-nums; }
 .detalle-venta { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--tinta); }
 
-/* segmentos de clientes */
-.seg { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--grisClaro, #DADDE0); }
-.seg-campeones { background: var(--cian); color: #fff; }
-.seg-leales { background: #7FCBE9; }
-.seg-nuevos-o-recientes { background: #F5EC80; }
-.seg-en-riesgo { background: var(--magenta); color: #fff; }
-.seg-dormidos { background: var(--tinta); color: #fff; }
-.seg-a-desarrollar { background: #DADDE0; }
 .aviso-seccion {
   margin: 0 0 18px; padding: 10px 14px; background: var(--papel); border-left: 4px solid var(--amarillo);
   font-size: 14px; color: var(--texto-2);
@@ -375,13 +369,15 @@ tr.hijo td:first-child { padding-left: 22px; }
   background: var(--papel); border: 1px solid var(--linea); font-size: 11px; font-weight: 600; color: var(--texto-3); text-align: center;
 }
 
-/* ---------- segmentador RFM ---------- */
-.segmentador { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
-.segmentador-titulo { font-size: 13px; color: var(--texto-2); }
-.segmentador .botonera { flex-wrap: wrap; }
-.segmentador .segmento { margin-left: -1px; border-radius: 0; }
-.segmentador .segmento:first-child { margin-left: 0; border-radius: 4px 0 0 4px; }
-.segmentador .segmento:last-child { border-radius: 0 4px 4px 0; }
-.seg-elegido { margin: 0 0 14px; padding: 10px 14px; background: var(--campo); border-left: 4px solid var(--cian); font-size: 14px; color: var(--texto-2); }
-.seg-elegido b { color: var(--tinta); }
-.seg-elegido .enlace { margin-left: 6px; }
+/* ---------- exportar a PDF (impresión) ---------- */
+@media print {
+  .no-imprimir, .lateral, .controles, .avisos, .boton, .chip, .segmento, .th-orden .ord-flecha { display: none !important; }
+  body, .app { background: #fff; }
+  .principal { margin-left: 0; padding: 0; min-height: 0; }
+  .principal > * { max-width: none; }
+  .panel, .bloque { break-inside: avoid; }
+  table { break-inside: auto; }
+  tr { break-inside: avoid; }
+  canvas { max-width: 100% !important; }
+}
+

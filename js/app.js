@@ -9,7 +9,7 @@
   const ALCANCE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 
   const st = { token: null, vence: 0, modelo: null, desde: null, hasta: null, preset: '12m', previo: null,
-    unidad: 'cer', seccion: 'economico', leidoA: null, gran: {}, filtros: {}, rfm: '' };
+    unidad: 'cer', seccion: 'economico', leidoA: null, gran: {}, filtros: {} };
   let clienteToken = null, esperaToken = null, graficos = [];
 
   // ---------- ingreso ----------
@@ -233,6 +233,7 @@
     };
     $('#btn-actualizar').onclick = cargar;
     $('#btn-salir').onclick = salir;
+    $('#btn-exportar-pdf').onclick = () => window.print();
     document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { aplicarPreset(b.dataset.preset); dibujar(true); });
     document.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { st.unidad = b.dataset.unidad; dibujar(true); });
     $('#btn-atras').onclick = () => mover(-1);
@@ -271,7 +272,6 @@
         const ctl = b.dataset.control, val = b.dataset.valor;
         if (ctl === 'limpiarFiltros') st.filtros = {};
         else if (ctl.startsWith('gran.')) st.gran[ctl.slice(5)] = val;
-        else if (ctl === 'rfm') st.rfm = (b.tagName === 'TR' && st.rfm === val) ? '' : val; // tocar de nuevo el segmento vuelve a todos
         else return;
         return dibujar(true);
       }
